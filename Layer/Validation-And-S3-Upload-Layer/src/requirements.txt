@@ -1,0 +1,4 @@
+# Runtime dependencies packaged with the Lambda function (Python 3.12).
+# boto3 is provided by the Lambda runtime but pinned here for local testing.
+cfn-lint
+checkov
