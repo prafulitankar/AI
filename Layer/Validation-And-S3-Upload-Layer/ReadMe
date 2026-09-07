@@ -3,6 +3,7 @@ $$ EC2 Instance
 $$ SNS Topic
 $$ IAM user
 $$ Role for EC2 instance to access ECR [if error occurs]
+$$ Create a Lambda Function with Docker Container 
 
 $$Download src folder to Linux Machine
 #docker build -t validation-lambda:v1 . : Build Docker image for Validation Lambda
