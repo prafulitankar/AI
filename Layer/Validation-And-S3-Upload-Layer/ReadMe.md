@@ -8,8 +8,11 @@
 
 #
 - Download src folder to Linux Machine
+#
 #docker build -t validation-lambda:v1 . : Build Docker image for Validation Lambda
+#
 - We need to upload validation-lambda:v1 image to ECR Repository [create a ECR Repository]
+#
 #aws sts get-caller-identity : To check the user identity
 $$Expected output
 {
