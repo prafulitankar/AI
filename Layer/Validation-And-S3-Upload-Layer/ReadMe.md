@@ -21,11 +21,11 @@
 
 - Expected output
   
-{
+  {
     "UserId": "AIDA4AKW6JKYIQGNMYT6C",
     "Account": "825352932016",
     "Arn": "arn:aws:iam::825352932016:user/praful"
-}
+  }
 
 - If this output not generated then we need to configure the user Credetials
 #aws configure : Add Access key and secrete key 
