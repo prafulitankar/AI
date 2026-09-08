@@ -26,9 +26,10 @@
     "Account": "825352932016",
     "Arn": "arn:aws:iam::825352932016:user/praful"
   }
-
+#
 - If this output not generated then we need to configure the user Credetials
-#aws configure : Add Access key and secrete key 
+  
+  #aws configure : Add Access key and secrete key 
 #aws configure list : To check if already User configured or not 
 #aws ecr describe-repositories --region us-east-1 : To check if this user able to reach ECR Repo or not 
 - Most Probably user can not reach to ECR Repo for that we need to add policy to user [please refer inline-policy.json user Validation-And-S3-Upload-Layer folder]
