@@ -2,7 +2,7 @@
 #
 - EC2 Instance
 - SNS Topic
-- IAM user
+- IAM user with Access Key and Secrete Key
 - Role for EC2 instance to access ECR [if error occurs]
 - Create a Lambda Function with Docker Container 
 
@@ -42,7 +42,7 @@
   #aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 825352932016.dkr.ecr.us-east-1.amazonaws.com
 
 #
-- Step-5 : Tag Docker Image to ECR Repo name [ECR Repo name:genai]
+- Step-5 : Tag Docker Image to ECR Repo name [ECR Repo Name: genai]
   
   #docker tag validation-lambda:v1 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1
 
