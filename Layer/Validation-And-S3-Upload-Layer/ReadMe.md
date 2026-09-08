@@ -7,7 +7,7 @@
 - Create a Lambda Function with Docker Container 
 
 #
-- Download src folder to Linux Machine and build the Docker Image for validation(cfn_lint and checkov) Lambda
+- Step-1 : Download src folder to Linux Machine and build the Docker Image for validation(cfn_lint and checkov) Lambda
 
   #docker build -t validation-lambda:v1 . 
 #
@@ -15,7 +15,7 @@
   
 # Steps to upload a Docker Image in ECR Repository
 #
-- Step-1 : Check the user identity
+- Step-2 : Check the user identity
   
   #aws sts get-caller-identity
 
@@ -27,7 +27,7 @@
     "Arn": "arn:aws:iam::825352932016:user/praful"
   }
 #
-- If this output not generated then we need to configure the user Credetials
+- Step-3 : If this output not generated then we need to configure the user Credetials
   
   #aws configure : Add Access key and secrete key
   
@@ -35,8 +35,17 @@
   
   #aws ecr describe-repositories --region us-east-1 : To check if this user able to reach ECR Repo or not 
 - Most Probably user can not reach to ECR Repo for that we need to add policy to user [please refer inline-policy.json user Validation-And-S3-Upload-Layer folder]
-#aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 825352932016.dkr.ecr.us-east-1.amazonaws.com : To login into ECR Repo
-#docker tag validation-lambda:v1 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1 : Tag Docker Image to ECR Repo name [ECR Repo name:genai]
+  
+#
+- Step-4 :  Login into ECR Repo
+#aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 825352932016.dkr.ecr.us-east-1.amazonaws.com
+
+#
+- Step-5 : Tag Docker Image to ECR Repo name [ECR Repo name:genai]
+#docker tag validation-lambda:v1 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1
+
+#
+- Step-6 : Push Docker Image in ECR Repository
 #docker push 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1
 
-# Repeat steps 18 and 19 if any code changes required
+# Repeat steps 1/5/6 after any code changes done
