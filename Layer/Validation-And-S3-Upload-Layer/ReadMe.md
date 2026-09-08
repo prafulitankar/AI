@@ -7,9 +7,9 @@
 - Create a Lambda Function with Docker Container 
 
 #
-- Download src folder to Linux Machine and build the Docker Image
+- Download src folder to Linux Machine and build the Docker Image for validation(cfn_lint and checkov) Lambda
 
-  #docker build -t validation-lambda:v1 . : Build Docker image for Validation Lambda
+  #docker build -t validation-lambda:v1 . 
 #
 - We need to upload validation-lambda:v1 image to ECR Repository [create a ECR Repository]
 #
