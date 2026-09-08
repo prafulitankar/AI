@@ -14,6 +14,7 @@
 - Upload validation-lambda:v1 Docker Image to ECR Repository [create a ECR Repository if not in place]
   
 # Steps to upload a Docker Image in ECR Repository
+#
 - Check the user identity
   #aws sts get-caller-identity 
 - Expected output
