@@ -11,10 +11,12 @@
 
   #docker build -t validation-lambda:v1 . 
 #
-- Upload validation-lambda:v1 Docker Image to ECR Repository [create a ECR Repository if not in place] 
-#
-#aws sts get-caller-identity : To check the user identity
-$$Expected output
+- Upload validation-lambda:v1 Docker Image to ECR Repository [create a ECR Repository if not in place]
+  
+# Steps to upload a Docker Image in ECR Repository
+- Check the user identity
+  #aws sts get-caller-identity 
+- Expected output
 {
     "UserId": "AIDA4AKW6JKYIQGNMYT6C",
     "Account": "825352932016",
