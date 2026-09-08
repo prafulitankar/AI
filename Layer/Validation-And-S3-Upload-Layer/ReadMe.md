@@ -1,4 +1,4 @@
-#Prerequisites
+# Prerequisites
 #
 - EC2 Instance
 - SNS Topic
@@ -38,14 +38,17 @@
   
 #
 - Step-4 :  Login into ECR Repo
+  
 #aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 825352932016.dkr.ecr.us-east-1.amazonaws.com
 
 #
 - Step-5 : Tag Docker Image to ECR Repo name [ECR Repo name:genai]
+  
 #docker tag validation-lambda:v1 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1
 
 #
 - Step-6 : Push Docker Image in ECR Repository
+  
 #docker push 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1
 
 # Repeat steps 1/5/6 after any code changes done
