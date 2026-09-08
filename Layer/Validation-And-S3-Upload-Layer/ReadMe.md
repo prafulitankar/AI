@@ -29,9 +29,11 @@
 #
 - If this output not generated then we need to configure the user Credetials
   
-  #aws configure : Add Access key and secrete key 
-#aws configure list : To check if already User configured or not 
-#aws ecr describe-repositories --region us-east-1 : To check if this user able to reach ECR Repo or not 
+  #aws configure : Add Access key and secrete key
+  
+  #aws configure list : To check if already User configured or not
+  
+  #aws ecr describe-repositories --region us-east-1 : To check if this user able to reach ECR Repo or not 
 - Most Probably user can not reach to ECR Repo for that we need to add policy to user [please refer inline-policy.json user Validation-And-S3-Upload-Layer folder]
 #aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 825352932016.dkr.ecr.us-east-1.amazonaws.com : To login into ECR Repo
 #docker tag validation-lambda:v1 825352932016.dkr.ecr.us-east-1.amazonaws.com/genai:v1 : Tag Docker Image to ECR Repo name [ECR Repo name:genai]
