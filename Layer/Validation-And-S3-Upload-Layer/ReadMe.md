@@ -16,7 +16,8 @@
 # Steps to upload a Docker Image in ECR Repository
 #
 - Check the user identity
-  #aws sts get-caller-identity 
+  #aws sts get-caller-identity
+#
 - Expected output
 {
     "UserId": "AIDA4AKW6JKYIQGNMYT6C",
