@@ -1,2 +1,3 @@
 CFN_BUCKET:prft-gen-ai-praful : Bucket reference to store CF templates
 SNS_TOPIC_ARN:arn:aws:sns:us-east-1:825352932016:Validation-GEN-AI : SNS ARN to send Notification
+PORTKEY_API_KEY:hKKHGSohkrMFUOKcv9UN0wWkRODu : To Repair the Template
