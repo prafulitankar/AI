@@ -1,3 +1,4 @@
+#with this code checkov has been stuck and not validated the template
 import os
 import boto3
 import subprocess
