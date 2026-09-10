@@ -1,4 +1,4 @@
-#This is the working version of Python which can be Generate the CF template and stored in S3 Bucket
+#This is the working version of Python which can be Generate the CF template and stored in S3 Bucket (/raw folder)
 
 import os
 import json
