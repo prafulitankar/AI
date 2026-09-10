@@ -1,5 +1,5 @@
 #This is the working version of Python which validate the CF template (cfn-lint and checkov) if template not in proper format then it 
-#send the CF template to AI model for repair with the MAX tries is 3 if not repaired by AI model it then it sends the SNS notification
+#send the CF template to AI model for repair with the MAX tries is 3 if not repaired by AI model it then it sends the SNS notification for failure
 #if template is valid then CF template stored in validation folder and SNS notification sent for success
 import os
 import re
