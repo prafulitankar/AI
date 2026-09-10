@@ -1,4 +1,4 @@
-#This is the working python code which can be generate the CF template store CF template in S3 bucket and Trigger the Next Lambda for CF Template Validation
+#This is the working python code which can be generate the CF template store CF template in S3 bucket(/raw folder) and Trigger the Next Lambda for CF Template Validation
 import os
 import json
 import re
