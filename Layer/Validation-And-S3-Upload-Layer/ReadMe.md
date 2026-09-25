@@ -34,7 +34,7 @@
   #aws configure list : To check if already User configured or not
   
   #aws ecr describe-repositories --region us-east-1 : To check if this user able to reach ECR Repo or not 
-- Most Probably user can not reach to ECR Repo for that we need to add policy to user [please refer inline-policy.json user Validation-And-S3-Upload-Layer folder]
+- Most Probably IAM user can not reach to ECR Repo for that we need to add policy for IAM user [please refer inline-policy.json inside Validation-And-S3-Upload-Layer folder]
   
 #
 - Step-4 :  Login into ECR Repo
