@@ -3,183 +3,246 @@
 #"validation_key": "validation/2026/09/28/dev8-vpc.yaml","stack_name": "dev-8-vpc-stack","environment": "dev","region": "ap-south-1"
 #It works with the Validation Lambda Version : https://github.com/prafulitankar/AI/blob/main/Layer/Validation-And-S3-Upload-Layer/src/handler.py
 #Note if no region provided it will take us-east-1 by default
-import os
 import json
+import os
+import re
 import time
-import uuid
 import boto3
+import subprocess
+import posixpath
 
-from botocore.exceptions import ClientError
+from portkey_ai import Portkey
 
-cf = None
+# AWS Clients
+s3 = boto3.client("s3")
 sns = boto3.client("sns")
+lambda_client = boto3.client("lambda")
 
-APPROVAL_TOPIC_ARN = os.environ["APPROVAL_TOPIC_ARN"]
-DEPLOYMENT_STATUS_TOPIC_ARN = os.environ["DEPLOYMENT_STATUS_TOPIC_ARN"]
+# Portkey Client
+portkey = Portkey(
+    base_url="https://portkeygateway.perficient.com/v1",
+    api_key=os.environ["PORTKEY_API_KEY"]
+)
 
-APPROVAL_REQUIRED_ENVS = ["qa", "prod"]
+
+class ValidationError(Exception):
+    pass
 
 
-def send_approval_notification(
-    stack_name,
-    environment,
+def send_notification(bucket, key, error_message):
+
+    topic_arn = os.environ.get("SNS_TOPIC_ARN")
+
+    if not topic_arn:
+        print("SNS_TOPIC_ARN not configured")
+        return
+
+    error_message = str(error_message)[:5000]
+
+    message = f"""
+CloudFormation Template Validation Failed
+
+Bucket:
+{bucket}
+
+Object Key:
+{key}
+
+Validation Error:
+{error_message}
+
+The template could not be repaired automatically.
+"""
+
+    sns.publish(
+        TopicArn=topic_arn,
+        Subject="CloudFormation Template Validation Failed",
+        Message=message
+    )
+
+
+def send_success_notification(
     bucket,
+    source_key,
     validation_key,
-    change_set_name
+    repaired,
+    region
 ):
-    sns.publish(
-        TopicArn=APPROVAL_TOPIC_ARN,
-        Subject=f"Approval Required - {stack_name}",
-        Message=f"""
-CloudFormation Deployment Approval Required
 
-Stack Name: {stack_name}
-Environment: {environment}
-Template: s3://{bucket}/{validation_key}
-Change Set: {change_set_name}
+    topic_arn = os.environ.get("SNS_TOPIC_ARN")
 
-Please review and approve deployment.
+    if not topic_arn:
+        print("SNS_TOPIC_ARN not configured")
+        return
+
+    repair_status = "Yes" if repaired else "No"
+
+    message = f"""
+CloudFormation Template Validation Successful
+
+Bucket:
+{bucket}
+
+Source Key:
+{source_key}
+
+Validation Key:
+{validation_key}
+
+Template Repaired:
+{repair_status}
+
+Region:
+{region}
+
+The template has been successfully validated.
 """
+
+    sns.publish(
+        TopicArn=topic_arn,
+        Subject="CloudFormation Template Validation Successful",
+        Message=message
     )
 
 
-def send_deployment_status(
-    status,
-    stack_name,
-    message
-):
-    sns.publish(
-        TopicArn=DEPLOYMENT_STATUS_TOPIC_ARN,
-        Subject=f"Deployment Status - {status}",
-        Message=f"""
-Stack Name: {stack_name}
+def run_command(tool_name, command):
 
-Status: {status}
+    print(f"Running {' '.join(command)}")
 
-Details:
-{message}
-"""
-    )
-
-
-def stack_exists(stack_name):
     try:
-        response = cf.describe_stacks(
-            StackName=stack_name
+
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False
         )
 
-        status = response["Stacks"][0]["StackStatus"]
+    except subprocess.TimeoutExpired:
 
-        if status == "DELETE_COMPLETE":
-            return False
+        raise ValidationError(
+            f"{tool_name} timed out after 300 seconds"
+        )
 
-        return True
+    if result.returncode != 0:
 
-    except ClientError as e:
-        if "does not exist" in str(e):
-            return False
-        raise
+        raise ValidationError(
+            f"""
+=== {tool_name} FAILED ===
+
+STDOUT:
+{result.stdout}
+
+STDERR:
+{result.stderr}
+"""
+        )
 
 
-def create_stack(
-    stack_name,
-    template_url
-):
-    response = cf.create_stack(
-        StackName=stack_name,
-        TemplateURL=template_url,
-        Capabilities=[
-            "CAPABILITY_IAM",
-            "CAPABILITY_NAMED_IAM",
-            "CAPABILITY_AUTO_EXPAND"
+def validate_template(template_file):
+
+    run_command(
+        "cfn-lint",
+        [
+            "cfn-lint",
+            template_file
         ]
     )
 
-    return response["StackId"]
-
-
-def create_change_set(
-    stack_name,
-    template_url
-):
-    change_set_name = (
-        f"changeset-{uuid.uuid4().hex[:8]}"
-    )
-
-    response = cf.create_change_set(
-        StackName=stack_name,
-        ChangeSetName=change_set_name,
-        ChangeSetType="UPDATE",
-        TemplateURL=template_url,
-        Capabilities=[
-            "CAPABILITY_IAM",
-            "CAPABILITY_NAMED_IAM",
-            "CAPABILITY_AUTO_EXPAND"
+    run_command(
+        "checkov",
+        [
+            "checkov",
+            "-f",
+            template_file,
+            "--framework",
+            "cloudformation",
+            "--quiet",
+            "--skip-download"
         ]
     )
 
-    return (
-        response["Id"],
-        change_set_name
+
+def repair_template(
+    template_content,
+    validation_error
+):
+
+    prompt = f"""
+You are an AWS CloudFormation expert.
+
+The following template failed validation.
+
+Validation Error:
+{validation_error}
+
+Requirements:
+
+1. Fix all cfn-lint issues.
+2. Fix all Ref references.
+3. Fix all Fn::GetAtt references.
+4. Fix all DependsOn references.
+5. Add missing resources if required.
+6. Preserve original functionality.
+7. Return only CloudFormation YAML.
+8. Do not return markdown code fences.
+
+Template:
+
+{template_content}
+"""
+
+    response = portkey.chat.completions.create(
+        model="@aws-bedrock-use2/us.anthropic.claude-opus-4-6-v1",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are an AWS CloudFormation "
+                    "repair specialist."
+                )
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        temperature=0,
+        max_tokens=4096
     )
 
-
-def wait_for_change_set(
-    stack_name,
-    change_set_name
-):
-    timeout = 300
-    start_time = time.time()
-
-    while True:
-
-        response = cf.describe_change_set(
-            StackName=stack_name,
-            ChangeSetName=change_set_name
-        )
-
-        status = response["Status"]
-
-        print(f"Change Set Status: {status}")
-
-        if status == "CREATE_COMPLETE":
-            return response
-
-        if status == "FAILED":
-
-            reason = response.get(
-                "StatusReason",
-                ""
-            )
-
-            if "didn't contain changes" in reason:
-                return None
-
-            raise Exception(reason)
-
-        if (time.time() - start_time) > timeout:
-            raise Exception(
-                "Timed out waiting for Change Set"
-            )
-
-        time.sleep(5)
-
-
-def execute_change_set(
-    stack_name,
-    change_set_name
-):
-    return cf.execute_change_set(
-        StackName=stack_name,
-        ChangeSetName=change_set_name
+    repaired_yaml = (
+        response.choices[0]
+        .message.content
     )
+
+    repaired_yaml = re.sub(
+        r"^```yaml\s*",
+        "",
+        repaired_yaml
+    )
+
+    repaired_yaml = re.sub(
+        r"^```\s*",
+        "",
+        repaired_yaml
+    )
+
+    repaired_yaml = re.sub(
+        r"\s*```$",
+        "",
+        repaired_yaml
+    )
+
+    return repaired_yaml.strip()
 
 
 def lambda_handler(event, context):
 
-    global cf
-
-    stack_name = "UNKNOWN"
+    local_file = None
+    bucket = "Unknown"
+    key = "Unknown"
 
     try:
 
@@ -188,9 +251,11 @@ def lambda_handler(event, context):
 
         required_fields = [
             "bucket",
-            "validation_key",
+            "key",
             "stack_name",
-            "environment"
+            "environment",
+            "region",
+            "operation"
         ]
 
         missing_fields = [
@@ -201,12 +266,11 @@ def lambda_handler(event, context):
 
         if missing_fields:
             raise Exception(
-                "Missing required fields: "
-                + ", ".join(missing_fields)
+                f"Missing required fields: {', '.join(missing_fields)}"
             )
 
         bucket = event["bucket"]
-        validation_key = event["validation_key"]
+        key = event["key"]
         stack_name = event["stack_name"]
 
         environment = (
@@ -217,137 +281,183 @@ def lambda_handler(event, context):
 
         region = event.get(
             "region",
-            "us-east-1"
+            "ap-south-1"
         )
 
-        cf = boto3.client(
-            "cloudformation",
-            region_name=region
-        )
+        operation = event.get(
+            "operation",
+            "create"
+        ).lower()
 
-        template_url = (
-            f"https://{bucket}.s3.amazonaws.com/"
-            f"{validation_key}"
-        )
+        VALID_REGIONS = [
+            "ap-south-1",
+            "us-east-1",
+            "us-west-2",
+            "eu-west-1"
+        ]
 
-        print(f"Stack Name = {stack_name}")
-        print(f"Environment = {environment}")
-        print(f"Region = {region}")
-        print(f"Template URL = {template_url}")
-
-        #
-        # New Stack
-        #
-        if not stack_exists(stack_name):
-
-            if environment == "dev":
-
-                send_deployment_status(
-                    "DEPLOYMENT_STARTED",
-                    stack_name,
-                    f"Creating stack in {region}"
-                )
-
-                stack_id = create_stack(
-                    stack_name,
-                    template_url
-                )
-
-                return {
-                    "statusCode": 200,
-                    "status": "STACK_CREATION_STARTED",
-                    "stack_id": stack_id
-                }
-
+        if region not in VALID_REGIONS:
             raise Exception(
-                f"Stack {stack_name} does not exist. "
-                "Deploy to dev first."
+                f"Invalid region: {region}"
             )
 
-        #
-        # Existing Stack Update
-        #
-        change_set_id, change_set_name = (
-            create_change_set(
-                stack_name,
-                template_url
+        VALID_OPERATIONS = [
+            "create",
+            "update",
+            "delete"
+        ]
+
+        if operation not in VALID_OPERATIONS:
+            raise Exception(
+                f"Invalid operation: {operation}"
             )
+
+        filename = posixpath.basename(key)
+
+        local_file = f"/tmp/{filename}"
+
+        print(
+            f"Downloading s3://{bucket}/{key}"
         )
 
-        changes = wait_for_change_set(
-            stack_name,
-            change_set_name
+        s3.download_file(
+            bucket,
+            key,
+            local_file
         )
 
-        if changes is None:
+        with open(
+            local_file,
+            "r",
+            encoding="utf-8"
+        ) as f:
+            yaml_content = f.read()
 
-            send_deployment_status(
-                "NO_CHANGES",
-                stack_name,
-                "No changes detected"
-            )
+        repaired = False
+        max_retries = 3
 
-            return {
-                "statusCode": 200,
-                "status": "NO_CHANGES"
-            }
+        for attempt in range(max_retries):
 
-        #
-        # QA / PROD Approval
-        #
-        if environment in APPROVAL_REQUIRED_ENVS:
+            try:
 
-            send_approval_notification(
-                stack_name,
-                environment,
-                bucket,
-                validation_key,
-                change_set_name
-            )
+                print(
+                    f"Validation Attempt "
+                    f"{attempt + 1}/{max_retries}"
+                )
 
-            return {
-                "statusCode": 200,
-                "status": "WAITING_FOR_APPROVAL",
-                "change_set_name": change_set_name,
-                "change_set_id": change_set_id
-            }
+                with open(
+                    local_file,
+                    "w",
+                    encoding="utf-8"
+                ) as f:
+                    f.write(yaml_content)
 
-        #
-        # DEV Auto Deploy
-        #
-        send_deployment_status(
-            "DEPLOYMENT_STARTED",
-            stack_name,
-            f"Executing Change Set {change_set_name}"
+                validate_template(local_file)
+
+                print("Validation successful")
+
+                break
+
+            except ValidationError as ve:
+
+                print(str(ve))
+
+                if attempt == max_retries - 1:
+                    raise
+
+                repaired = True
+
+                yaml_content = repair_template(
+                    yaml_content,
+                    str(ve)
+                )
+
+        validation_key = key.replace(
+            "raw/",
+            "validation/"
         )
 
-        execute_change_set(
-            stack_name,
-            change_set_name
+        s3.put_object(
+            Bucket=bucket,
+            Key=validation_key,
+            Body=yaml_content.encode("utf-8")
+        )
+
+        send_success_notification(
+            bucket=bucket,
+            source_key=key,
+            validation_key=validation_key,
+            repaired=repaired,
+            region=region
+        )
+
+        lambda_client.invoke(
+            FunctionName=os.environ[
+                "DEPLOYMENT_LAMBDA_NAME"
+            ],
+            InvocationType="Event",
+            Payload=json.dumps({
+                "bucket": bucket,
+                "validation_key": validation_key,
+                "stack_name": stack_name,
+                "environment": environment,
+                "region": region,
+                "operation": operation
+            })
+        )
+
+        print(
+            f"Deployment Lambda invoked for {stack_name}"
         )
 
         return {
             "statusCode": 200,
-            "status": "DEPLOYMENT_STARTED",
-            "change_set_name": change_set_name,
-            "change_set_id": change_set_id
+            "message": "Validation Successful",
+            "source_key": key,
+            "validation_key": validation_key,
+            "repaired": repaired,
+            "stack_name": stack_name,
+            "environment": environment,
+            "region": region,
+            "operation": operation
+        }
+
+    except ValidationError as e:
+
+        send_notification(
+            bucket,
+            key,
+            str(e)
+        )
+
+        return {
+            "statusCode": 400,
+            "message": "Validation Failed",
+            "error": str(e)
         }
 
     except Exception as e:
 
-        print(f"Deployment failed: {str(e)}")
-
-        try:
-            send_deployment_status(
-                "DEPLOYMENT_FAILED",
-                stack_name,
-                str(e)
-            )
-        except Exception:
-            pass
+        send_notification(
+            bucket,
+            key,
+            str(e)
+        )
 
         return {
             "statusCode": 500,
-            "status": "FAILED",
+            "message": "Unexpected Error",
             "error": str(e)
         }
+
+    finally:
+
+        if (
+            local_file
+            and os.path.exists(local_file)
+        ):
+            os.remove(local_file)
+
+            print(
+                f"Deleted temp file: {local_file}"
+            )
