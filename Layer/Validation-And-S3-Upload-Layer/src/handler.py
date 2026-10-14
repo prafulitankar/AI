@@ -2,7 +2,7 @@
 #send the CF template to AI model for repair with the MAX tries is 3 if not repaired by AI model it then it sends the SNS notification for failure
 #if template is valid then CF template stored in validation folder and SNS notification sent for success and it also accept the stack_name
 #environment and region field
-#from CF generation Lambda it works with the CF Generation Lambda with the Version:https://github.com/prafulitankar/AI/blob/main/Phase1/cf_generation_v5
+#from CF generation Lambda it works with the CF Generation Lambda with the Version:https://github.com/prafulitankar/AI/blob/main/Phase1/cf_generation_v6.py
 import json
 import os
 import re
@@ -16,8 +16,6 @@ from portkey_ai import Portkey
 # AWS Clients
 s3 = boto3.client("s3")
 sns = boto3.client("sns")
-
-#Lambda Client
 lambda_client = boto3.client("lambda")
 
 # Portkey Client
@@ -32,6 +30,7 @@ class ValidationError(Exception):
 
 
 def send_notification(bucket, key, error_message):
+
     topic_arn = os.environ.get("SNS_TOPIC_ARN")
 
     if not topic_arn:
@@ -55,22 +54,12 @@ Validation Error:
 The template could not be repaired automatically.
 """
 
-    try:
-        response = sns.publish(
-            TopicArn=topic_arn,
-            Subject="CloudFormation Template Validation Failed",
-            Message=message
-        )
+    sns.publish(
+        TopicArn=topic_arn,
+        Subject="CloudFormation Template Validation Failed",
+        Message=message
+    )
 
-        print(
-            f"SNS notification sent successfully. "
-            f"MessageId={response['MessageId']}"
-        )
-
-    except Exception as e:
-        print(
-            f"Failed to publish SNS notification: {e}"
-        )
 
 def send_success_notification(
     bucket,
@@ -79,9 +68,6 @@ def send_success_notification(
     repaired,
     region
 ):
-    """
-    Send SNS notification when validation succeeds.
-    """
 
     topic_arn = os.environ.get("SNS_TOPIC_ARN")
 
@@ -109,67 +95,49 @@ Template Repaired:
 Region:
 {region}
 
-The template has been successfully validated and stored in validation/.
+The template has been successfully validated.
 """
 
-    try:
-        response = sns.publish(
-            TopicArn=topic_arn,
-            Subject="CloudFormation Template Validation Successful",
-            Message=message
-        )
+    sns.publish(
+        TopicArn=topic_arn,
+        Subject="CloudFormation Template Validation Successful",
+        Message=message
+    )
 
-        print(
-            f"Success SNS notification sent. "
-            f"MessageId={response['MessageId']}"
-        )
-
-    except Exception as e:
-        print(
-            f"Failed to send success SNS notification: "
-            f"{str(e)}"
-        )
 
 def run_command(tool_name, command):
+
     print(f"Running {' '.join(command)}")
 
-    start_time = time.time()
-
     try:
+
         result = subprocess.run(
             command,
             capture_output=True,
             text=True,
-            check=False,
-            timeout=300
+            timeout=300,
+            check=False
         )
+
     except subprocess.TimeoutExpired:
+
         raise ValidationError(
             f"{tool_name} timed out after 300 seconds"
         )
 
-    duration = round(
-        time.time() - start_time,
-        2
-    )
-
-    print(
-        f"{tool_name} finished in "
-        f"{duration} seconds"
-    )
-
     if result.returncode != 0:
 
-        error_message = (
-            f"\n=== {tool_name} FAILED ===\n"
-            f"Return Code: {result.returncode}\n\n"
-            f"STDOUT:\n{result.stdout}\n\n"
-            f"STDERR:\n{result.stderr}"
+        raise ValidationError(
+            f"""
+=== {tool_name} FAILED ===
+
+STDOUT:
+{result.stdout}
+
+STDERR:
+{result.stderr}
+"""
         )
-
-        raise ValidationError(error_message)
-
-    print(f"{tool_name} validation passed")
 
 
 def validate_template(template_file):
@@ -278,39 +246,71 @@ def lambda_handler(event, context):
 
     try:
 
-        print(f"Received event: {event}")
+        print("Received Event:")
+        print(json.dumps(event))
 
         required_fields = [
-        "bucket",
-        "key",
-        "stack_name",
-        "environment",
-        "region"
+            "bucket",
+            "key",
+            "stack_name",
+            "environment",
+            "region",
+            "operation"
         ]
 
         missing_fields = [
-        field
-        for field in required_fields
-        if not event.get(field)
+            field
+            for field in required_fields
+            if not event.get(field)
         ]
+
+        if missing_fields:
+            raise Exception(
+                f"Missing required fields: {', '.join(missing_fields)}"
+            )
 
         bucket = event["bucket"]
         key = event["key"]
         stack_name = event["stack_name"]
-        environment = event["environment"].lower()
-        region = event.get("region", "ap-south-1")
+
+        environment = (
+            event["environment"]
+            .lower()
+            .strip()
+        )
+
+        region = event.get(
+            "region",
+            "ap-south-1"
+        )
+
+        operation = event.get(
+            "operation",
+            "create"
+        ).lower()
 
         VALID_REGIONS = [
             "ap-south-1",
             "us-east-1",
             "us-west-2",
             "eu-west-1"
-    ]
+        ]
 
         if region not in VALID_REGIONS:
             raise Exception(
-            f"Invalid region: {region}"
-        )
+                f"Invalid region: {region}"
+            )
+
+        VALID_OPERATIONS = [
+            "create",
+            "update",
+            "delete"
+        ]
+
+        if operation not in VALID_OPERATIONS:
+            raise Exception(
+                f"Invalid operation: {operation}"
+            )
 
         filename = posixpath.basename(key)
 
@@ -326,17 +326,15 @@ def lambda_handler(event, context):
             local_file
         )
 
-        print("Download successful")
-
         with open(
             local_file,
             "r",
             encoding="utf-8"
-        ) as file:
-            yaml_content = file.read()
+        ) as f:
+            yaml_content = f.read()
 
-        max_retries = 3
         repaired = False
+        max_retries = 3
 
         for attempt in range(max_retries):
 
@@ -351,23 +349,16 @@ def lambda_handler(event, context):
                     local_file,
                     "w",
                     encoding="utf-8"
-                ) as file:
-                    file.write(yaml_content)
+                ) as f:
+                    f.write(yaml_content)
 
                 validate_template(local_file)
 
-                print(
-                    "Validation successful"
-                )
+                print("Validation successful")
 
                 break
 
             except ValidationError as ve:
-
-                print(
-                    f"Validation failed on attempt "
-                    f"{attempt + 1}"
-                )
 
                 print(str(ve))
 
@@ -381,11 +372,6 @@ def lambda_handler(event, context):
                     str(ve)
                 )
 
-                print(
-                    "Template repaired. "
-                    "Retrying validation..."
-                )
-
         validation_key = key.replace(
             "raw/",
             "validation/"
@@ -397,34 +383,32 @@ def lambda_handler(event, context):
             Body=yaml_content.encode("utf-8")
         )
 
-        print(
-            f"Validated template stored at "
-            f"{validation_key}"
+        send_success_notification(
+            bucket=bucket,
+            source_key=key,
+            validation_key=validation_key,
+            repaired=repaired,
+            region=region
         )
 
-        send_success_notification(
-        bucket=bucket,
-        source_key=key,
-        validation_key=validation_key,
-        repaired=repaired,
-        region=region
-)
         lambda_client.invoke(
-           FunctionName=os.environ["DEPLOYMENT_LAMBDA_NAME"],
-           InvocationType="Event",  # Async
-           Payload=json.dumps({
+            FunctionName=os.environ[
+                "DEPLOYMENT_LAMBDA_NAME"
+            ],
+            InvocationType="Event",
+            Payload=json.dumps({
                 "bucket": bucket,
                 "validation_key": validation_key,
                 "stack_name": stack_name,
                 "environment": environment,
-                "region": region
-    })
-)
+                "region": region,
+                "operation": operation
+            })
+        )
 
         print(
-            f"Deployment Lambda invoked for "
-            f"{stack_name}"
-)
+            f"Deployment Lambda invoked for {stack_name}"
+        )
 
         return {
             "statusCode": 200,
@@ -434,15 +418,11 @@ def lambda_handler(event, context):
             "repaired": repaired,
             "stack_name": stack_name,
             "environment": environment,
-            "region": region
+            "region": region,
+            "operation": operation
         }
 
     except ValidationError as e:
-
-        print(
-            f"Validation failed after all retries: "
-            f"{e}"
-        )
 
         send_notification(
             bucket,
@@ -458,11 +438,9 @@ def lambda_handler(event, context):
 
     except Exception as e:
 
-        print(f"Unexpected error: {e}")
-
         send_notification(
-            bucket if "bucket" in locals() else "Unknown",
-            key if "key" in locals() else "Unknown",
+            bucket,
+            key,
             str(e)
         )
 
@@ -481,7 +459,5 @@ def lambda_handler(event, context):
             os.remove(local_file)
 
             print(
-                f"Deleted temporary file "
-                f"{local_file}"
+                f"Deleted temp file: {local_file}"
             )
-
